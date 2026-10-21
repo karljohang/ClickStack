@@ -6,100 +6,10 @@ import { useQuery } from '@tanstack/react-query';
 
 import { timeBucketByGranularity, toStartOfInterval } from '@/ChartUtils';
 import { useConfigWithAdditionalSelect } from '@/components/DBRowTable';
-import { DRAIN_EXTRA_DELIMITERS } from '@/components/Patterns/drainDelimiters';
+import { mineEventPatterns } from '@/components/Patterns/mineEventPatterns';
 import { reconstructTemplate } from '@/components/Patterns/reconstructTemplate';
 import { useQueriedChartConfig } from '@/hooks/useChartConfig';
 import { getFirstTimestampValueExpression } from '@/source';
-
-// We don't want to load pyodide over and over again, use react query to cache the async instance
-function usePyodide(options: { enabled: boolean }) {
-  return useQuery({
-    queryKey: ['pyodide'],
-    queryFn: async () => {
-      // @ts-expect-error loadPyodide is injected by the pyodide script and not on the Window type
-      const pyodide = await window.loadPyodide();
-      await pyodide.loadPackage('micropip');
-      const micropip = pyodide.pyimport('micropip');
-
-      // Install jsonpickle first (drain3 dependency)
-      const jsonpickleUrl = new URL(
-        '/jsonpickle-4.1.1-py3-none-any.whl',
-        window.location.origin,
-      );
-      await micropip.install(jsonpickleUrl.href);
-
-      // Then install drain3
-      const drain3Url = new URL(
-        '/drain3-0.9.11-py3-none-any.whl',
-        window.location.origin,
-      );
-      await micropip.install(drain3Url.href);
-
-      return pyodide;
-    },
-    refetchOnWindowFocus: false,
-    refetchOnMount: false,
-    refetchInterval: false,
-    enabled: options.enabled,
-  });
-}
-
-class Miner {
-  private minerVariableName;
-  private id;
-  constructor(private pyodide: any) {
-    this.id = Math.random().toString(36).substring(2, 15);
-    this.minerVariableName = `m_${this.id}`;
-  }
-
-  async init() {
-    await this.pyodide.runPythonAsync(`
-import js
-import json
-from drain3 import TemplateMiner
-from drain3.template_miner_config import TemplateMinerConfig
-
-_config = TemplateMinerConfig()
-_config.drain_extra_delimiters = json.loads(${JSON.stringify(JSON.stringify(DRAIN_EXTRA_DELIMITERS))})
-
-${this.minerVariableName} = TemplateMiner(None, _config)
-    `);
-  }
-
-  async minePatterns(logs: string[]) {
-    const tempLogs = `temp_logs_${this.id}`;
-    const tempResults = `temp_results_${this.id}`;
-    this.pyodide.globals.set(tempLogs, logs);
-    return JSON.parse(
-      await this.pyodide.runPythonAsync(`
-      ${tempResults} = []
-      for log in ${tempLogs}:
-        ${tempResults}.append(${this.minerVariableName}.add_log_message(log))
-      json.dumps(${tempResults})
-    `),
-    );
-  }
-
-  /** Final template of every cluster, keyed by cluster id. */
-  async getTemplates(): Promise<Record<string, string>> {
-    return JSON.parse(
-      await this.pyodide.runPythonAsync(`
-      json.dumps({str(c.cluster_id): c.get_template() for c in ${this.minerVariableName}.drain.clusters})
-    `),
-    );
-  }
-}
-
-async function mineEventPatterns(logs: string[], pyodide: any) {
-  const miner = new Miner(pyodide);
-  await miner.init();
-  const patterns = await miner.minePatterns(logs);
-  return {
-    miner,
-    patterns,
-    templates: await miner.getTemplates(),
-  };
-}
 
 export const PATTERN_COLUMN_ALIAS = '__hdx_pattern_field';
 export const TIMESTAMP_COLUMN_ALIAS = '__hdx_timestamp';
@@ -167,12 +77,6 @@ function usePatterns({
     { enabled: configWithPrimaryAndPartitionKey != null && enabled },
   );
 
-  const {
-    data: pyodide,
-    isLoading: isLoadingPyodide,
-    error: pyodideError,
-  } = usePyodide({ enabled });
-
   const query = useQuery({
     queryKey: ['patterns', config, bodyValueExpression],
     queryFn: () => {
@@ -186,37 +90,35 @@ function usePatterns({
         }) ?? [];
 
       // patternId -> count, {bucket:count}, pattern
-      return mineEventPatterns(logs, pyodide).then(response => {
-        const rowsWithPatternId = [];
-        const result = response.patterns;
-        for (let i = 0; i < result.length; i++) {
-          const r = result[i];
-          const row = sampleRows?.data[i];
-          rowsWithPatternId.push({
-            ...row,
-            __hdx_patternId: r.cluster_id,
-            __hdx_pattern: r.template_mined,
-          });
-        }
+      const response = mineEventPatterns(logs);
+      const rowsWithPatternId = [];
+      const result = response.patterns;
+      for (let i = 0; i < result.length; i++) {
+        const r = result[i];
+        const row = sampleRows?.data[i];
+        rowsWithPatternId.push({
+          ...row,
+          __hdx_patternId: r.clusterId,
+          __hdx_pattern: r.templateMined,
+        });
+      }
 
-        return {
-          ...sampleRows,
-          data: rowsWithPatternId,
-          additionalKeysLength:
-            configWithPrimaryAndPartitionKey.additionalKeysLength,
-          miner: response.miner,
-          clusterTemplates: response.templates,
-        };
-      });
+      return {
+        ...sampleRows,
+        data: rowsWithPatternId,
+        additionalKeysLength:
+          configWithPrimaryAndPartitionKey.additionalKeysLength,
+        clusterTemplates: response.templates,
+      };
     },
     refetchOnWindowFocus: false,
-    enabled: sampleRows != null && pyodide != null && enabled,
+    enabled: sampleRows != null && enabled,
   });
 
   return {
     ...query,
-    error: sampleError || pyodideError || query.error,
-    isLoading: query.isLoading || isSampleLoading || isLoadingPyodide,
+    error: sampleError || query.error,
+    isLoading: query.isLoading || isSampleLoading,
     patternQueryConfig: configWithPrimaryAndPartitionKey,
   };
 }
@@ -337,7 +239,6 @@ export function useGroupedPatterns({
     data: groupedResults,
     isLoading,
     error,
-    miner: results?.miner,
     clusterTemplates: results?.clusterTemplates,
     sampledRowCount,
     patternQueryConfig,
