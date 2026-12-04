@@ -1,5 +1,14 @@
+import {
+  buildCompactPatternPredicate,
+  parsePatternPredicate,
+} from '@hyperdx/common-utils/dist/drain';
 import type { ConditionFilter, Filter } from '@hyperdx/common-utils/dist/types';
 
+import {
+  LEGACY_PATTERN_REGEX_OPTIONS,
+  PATTERN_REGEX_OPTIONS,
+} from '@/components/Patterns/drainDelimiters';
+import { mineEventPatterns } from '@/components/Patterns/mineEventPatterns';
 import {
   buildPatternFilter,
   isPatternFilter,
@@ -55,12 +64,28 @@ describe('pattern filters', () => {
     expect(
       fits(filter, '\x1b[32minfo\x1b[39m: request \x1b[1;31mdone\x1b[0m'),
     ).toBe(true);
+    // Separators that JS `\s` has and Python's str.split() lacks.
+    expect(fits(filter, 'info\ufeffrequest done')).toBe(true);
     // Separators that Python's str.split() has and JS `\s` lacks.
-    expect(fits(filter, 'info\x1erequest\x85done')).toBe(true);
+    expect(fits(filter, 'info\x1erequest\x85done')).toBe(false);
     expect(fits(filter, 'warn: request done')).toBe(false);
     expect(
       fits(exclude('info request done'), '\x1b[32minfo\x1b[39m request done'),
     ).toBe(false);
+  });
+
+  it('splits a body where the miner did', () => {
+    const lines = [
+      'info\ufeffrequest done',
+      'info\x1erequest done',
+      'info\x85request done',
+    ];
+    const { templates } = mineEventPatterns(lines);
+    const wholeLine = (line: string) =>
+      Object.values(templates).filter(t => fits(include(t), line));
+    expect(wholeLine(lines[0])).toEqual(['info request done']);
+    expect(wholeLine(lines[1])).toEqual(['info\x1erequest done']);
+    expect(wholeLine(lines[2])).toEqual(['info\x85request done']);
   });
 
   it('only reads back filters it built', () => {
@@ -97,6 +122,35 @@ describe('pattern filters', () => {
     expect(
       withPatternFilter([facet, exclude('a <*>')], include('a <*>')),
     ).toEqual([facet, include('a <*>')]);
+  });
+
+  it('reads back and replaces an include saved when the miner was drain3', () => {
+    const { valueExpression } = parsePatternPredicate(
+      include('a <*>').condition,
+      PATTERN_REGEX_OPTIONS,
+    )!;
+    const saved: ConditionFilter = {
+      type: 'sql',
+      condition: buildCompactPatternPredicate(
+        valueExpression,
+        'a <*>',
+        LEGACY_PATTERN_REGEX_OPTIONS,
+      )!,
+    };
+    expect(saved.condition).not.toBe(include('a <*>').condition);
+    expect(parsePatternFilter(saved)).toMatchObject({
+      valueExpression: 'Body',
+      template: 'a <*>',
+      action: 'include',
+    });
+    expect(withPatternFilter([facet, saved], include('b <*>'))).toEqual([
+      facet,
+      include('b <*>'),
+    ]);
+    // The same pattern is rebuilt the way the miner splits today.
+    expect(withPatternFilter([saved], exclude('a <*>'))).toEqual([
+      exclude('a <*>'),
+    ]);
   });
 
   it('replaces an include on another column too', () => {

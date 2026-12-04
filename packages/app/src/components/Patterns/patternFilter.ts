@@ -2,11 +2,13 @@ import { escapeSqlString } from '@hyperdx/common-utils/dist/core/utils';
 import {
   buildCompactPatternPredicate,
   parsePatternPredicate,
-  type PatternRegexOptions,
 } from '@hyperdx/common-utils/dist/drain';
 import type { ConditionFilter, Filter } from '@hyperdx/common-utils/dist/types';
 
-import { DRAIN_EXTRA_DELIMITERS } from '@/components/Patterns/drainDelimiters';
+import {
+  LEGACY_PATTERN_REGEX_OPTIONS,
+  PATTERN_REGEX_OPTIONS,
+} from '@/components/Patterns/drainDelimiters';
 
 export type PatternFilterAction = 'include' | 'exclude';
 
@@ -17,12 +19,6 @@ export type PatternFilter = {
   action: PatternFilterAction;
 };
 
-// The templates come from the app's miner (Python Drain3), so the regex must
-// split where it did.
-const options: PatternRegexOptions = {
-  extraDelimiters: DRAIN_EXTRA_DELIMITERS,
-  whitespace: 'python',
-};
 const NOT = 'NOT ';
 
 // The miner strips ANSI escape codes before mining (usePatterns), so the
@@ -44,7 +40,7 @@ export function buildPatternFilter(
   const predicate = buildCompactPatternPredicate(
     `${STRIP_ANSI_START}${valueExpression}${STRIP_ANSI_END}`,
     template,
-    options,
+    PATTERN_REGEX_OPTIONS,
   );
   if (predicate == null) return null;
   return {
@@ -57,10 +53,13 @@ export function buildPatternFilter(
 export function parsePatternFilter(filter: Filter): PatternFilter | null {
   if (filter.type !== 'sql') return null;
   const excluded = filter.condition.startsWith(NOT);
-  const parsed = parsePatternPredicate(
-    excluded ? filter.condition.slice(NOT.length) : filter.condition,
-    options,
-  );
+  const predicate = excluded
+    ? filter.condition.slice(NOT.length)
+    : filter.condition;
+  // Also read back filters saved under drain3
+  const parsed =
+    parsePatternPredicate(predicate, PATTERN_REGEX_OPTIONS) ??
+    parsePatternPredicate(predicate, LEGACY_PATTERN_REGEX_OPTIONS);
   if (parsed == null) return null;
   const { valueExpression, template } = parsed;
   if (
