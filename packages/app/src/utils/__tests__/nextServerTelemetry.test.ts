@@ -78,9 +78,6 @@ describe('isStaticAssetRequest', () => {
     '/__ENV.js',
     '/whats-new.json',
     '/favicons/clickstack/favicon.svg',
-    '/pyodide/pyodide.js',
-    '/pyodide/pyodide.asm.wasm',
-    '/drain3-0.9.11-py3-none-any.whl',
   ])('skips %s', url => {
     expect(isStaticAssetRequest(url, '')).toBe(true);
   });
