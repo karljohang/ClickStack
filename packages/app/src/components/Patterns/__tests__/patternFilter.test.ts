@@ -1,10 +1,12 @@
 import {
   buildCompactPatternPredicate,
+  buildNoisyBodyMatcher,
   parsePatternPredicate,
 } from '@hyperdx/common-utils/dist/drain';
 import type { ConditionFilter, Filter } from '@hyperdx/common-utils/dist/types';
 
 import {
+  DRAIN_EXTRA_DELIMITERS,
   LEGACY_PATTERN_REGEX_OPTIONS,
   PATTERN_REGEX_OPTIONS,
 } from '@/components/Patterns/drainDelimiters';
@@ -170,5 +172,35 @@ describe('pattern filters', () => {
       exclude('b <*>'),
       include('d <*>'),
     ]);
+  });
+});
+
+describe('pattern filters and Denoise on mined templates', () => {
+  const lines = [
+    '{"level":"info","msg":"order placed","orderId":"a1f3","total":12.50}',
+    '{"level":"info","msg":"order placed","orderId":"9c2e","total":3.75}',
+    '2026-11-19T10:00:01Z INFO user 42 logged in from 10.0.0.1',
+    '2026-11-18T11:22:33Z INFO user 7 logged in from 10.0.0.2',
+  ];
+  const { patterns, templates } = mineEventPatterns(lines);
+
+  it('match every event of the template they were built from', () => {
+    const misses = lines.filter((line, i) => {
+      const template = templates[patterns[i].clusterId];
+      const filter = buildPatternFilter('Body', template, 'include');
+      return filter == null || !fits(filter, line);
+    });
+    expect(misses).toEqual([]);
+  });
+
+  it('let Denoise find every event of a noisy template', () => {
+    const misses = lines.filter((line, i) => {
+      const template = templates[patterns[i].clusterId];
+      const isNoisy = buildNoisyBodyMatcher([template], new Set([template]), {
+        extraDelimiters: DRAIN_EXTRA_DELIMITERS,
+      });
+      return !isNoisy(line);
+    });
+    expect(misses).toEqual([]);
   });
 });
