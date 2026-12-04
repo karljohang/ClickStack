@@ -36,12 +36,5 @@
     "**/yarn.lock": true,
     "**/yarn-*.cjs": true
   },
-  "cSpell.words": [
-    "clickhouse",
-    "hyperdx",
-    "micropip",
-    "opamp",
-    "pyimport",
-    "pyodide"
-  ]
+  "cSpell.words": ["clickhouse", "hyperdx", "opamp"]
 }

@@ -80,7 +80,6 @@
     "**/*.config.cjs",
     "**/*.config.mjs",
     "public/__ENV.js",
-    "public/pyodide/**",
     "global-setup.js",
     "scripts/**"
   ],

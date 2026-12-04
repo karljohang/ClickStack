@@ -2,7 +2,6 @@ const fs = require('fs');
 const path = require('path');
 
 const OUT_DIR = path.join(__dirname, '../out');
-const PYODIDE_PATH = path.join(OUT_DIR, 'pyodide');
 const ALLOWED_EXTENSIONS = [
   '.html',
   '.js',
@@ -17,12 +16,6 @@ const ALLOWED_EXTENSIONS = [
 // broadly on purpose — the export deletes Next's route-data JSON to keep the
 // bundle small — so the "What's new" data is rescued by name.
 const ALLOWED_FILENAMES = ['whats-new.json'];
-
-// removes pyodide from a next static build. We want a small bundle size, so that feature would just be ignored
-if (fs.existsSync(PYODIDE_PATH)) {
-  fs.rmSync(PYODIDE_PATH, { recursive: true, force: true });
-  console.log('Removed pyodide from static build');
-}
 
 // Remove all files that are not in ALLOWED_EXTENSIONS
 function removeNonEssentialFiles(dir) {

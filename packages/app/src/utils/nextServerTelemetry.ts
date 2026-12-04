@@ -16,11 +16,8 @@ const STATIC_PATH_PREFIXES = [
   // The dev overlay's stack frame and source map requests
   '/__nextjs',
   '/favicons/',
-  '/pyodide/',
 ];
 const STATIC_PATHS = ['/__ENV.js', '/whats-new.json'];
-// The Python packages the Patterns view installs from the public/ root
-const STATIC_PATH_SUFFIXES = ['.whl'];
 
 // The SDK's limit for resource attribute keys and values
 const MAX_RESOURCE_ATTRIBUTE_LENGTH = 255;
@@ -91,8 +88,7 @@ export function isStaticAssetRequest(
       : path;
   return (
     STATIC_PATHS.includes(appPath) ||
-    STATIC_PATH_PREFIXES.some(prefix => appPath.startsWith(prefix)) ||
-    STATIC_PATH_SUFFIXES.some(suffix => appPath.endsWith(suffix))
+    STATIC_PATH_PREFIXES.some(prefix => appPath.startsWith(prefix))
   );
 }
 
