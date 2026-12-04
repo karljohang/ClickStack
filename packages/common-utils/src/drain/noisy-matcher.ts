@@ -32,7 +32,8 @@ export function selectNoisyPatterns<T>(
  * `extraDelimiters` must be the ones the miner was configured with, so the
  * body splits into the same tokens the templates were built from. Likewise set
  * `masked` when the templates come from `minePatterns` (default masks), so the
- * body is masked the same way; drain3's default config has no masks.
+ * body is masked the same way. Leave it off for a miner without masks, such
+ * as the app's.
  */
 export function buildNoisyBodyMatcher(
   templates: string[],
